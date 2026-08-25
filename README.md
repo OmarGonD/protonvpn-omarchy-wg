@@ -98,7 +98,7 @@ Per-widget settings live in `~/.config/omarchy/shell.json` on the widget entry:
 node --test tests/model.test.js   # unit tests for Model.js
 omarchy plugin validate .   # manifest check
 ln -s "$PWD" ~/.config/omarchy/plugins/io.github.lajosdeme.protonvpn-wireguard
-omarchy-shell shell rescanPlugins
+omarchy restart shell        # symlinked dirs are not hot-reloaded; restart after edits
 omarchy plugin enable io.github.lajosdeme.protonvpn-wireguard
 ```
 

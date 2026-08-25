@@ -13,7 +13,7 @@ widget lets you pick a country from the bar. Paid accounts work the same way.
 If you have a paid plan and want the CLI's richer features (NetShield, kill
 switch, per-city picks without pre-downloading configs), use
 [nameless312/protonvpn-plugin-omarchy](https://github.com/nameless312/protonvpn-plugin-omarchy)
-instead — this plugin deliberately mirrors its UI.
+instead.
 
 ## Features
 

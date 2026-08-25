@@ -318,7 +318,8 @@ Panel {
           anchors.centerIn: parent
           iconSize: Style.space(15)
           color: root.barForeground
-          crossed: !root.connected
+          opacity: root.connected ? 1.0 : 0.45
+          Behavior on opacity { NumberAnimation { duration: 160 } }
         }
       }
     }
@@ -371,7 +372,8 @@ Panel {
             ProtonIcon {
               iconSize: Style.font.display
               color: root.barForeground
-              crossed: !root.connected
+              opacity: root.connected ? 1.0 : 0.45
+              Behavior on opacity { NumberAnimation { duration: 160 } }
             }
           }
           trailingControl: Component {

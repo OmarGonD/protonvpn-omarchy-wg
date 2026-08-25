@@ -8,8 +8,6 @@ Item {
 
   property real iconSize: 16
   property color color: "white"
-  // Diagonal slash across the mark, the Omarchy convention for "off".
-  property bool crossed: false
 
   width: iconSize
   height: iconSize
@@ -80,15 +78,5 @@ Item {
       roundedPoly(ctx, inner, 0.06 * s)
       ctx.fill()
     }
-  }
-
-  Rectangle {
-    visible: root.crossed
-    anchors.centerIn: parent
-    width: parent.width * 1.25
-    height: Math.max(2, parent.height * 0.14)
-    radius: height / 2
-    color: root.color
-    rotation: -45
   }
 }

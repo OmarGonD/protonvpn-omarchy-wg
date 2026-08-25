@@ -17,7 +17,7 @@ instead — this plugin deliberately mirrors its UI.
 
 ## Features
 
-- Monochrome Proton VPN mark drawn natively (`ProtonIcon.qml`) so it follows your theme like the other bar icons; dimmed when disconnected, tooltip shows the active server
+- Monochrome Proton VPN mark drawn natively (`ProtonIcon.qml`) so it follows your theme like the other bar icons; slashed when disconnected, tooltip shows the active server
 - Left click: panel · right click: toggle last-used tunnel · middle click: refresh
 - Panel: current server, country flag, endpoint; live uptime, tunnel IP,
   download/upload rate and totals

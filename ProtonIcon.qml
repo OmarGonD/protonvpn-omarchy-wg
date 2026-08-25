@@ -8,6 +8,8 @@ Item {
 
   property real iconSize: 16
   property color color: "white"
+  // Diagonal slash across the mark, the Omarchy convention for "off".
+  property bool crossed: false
 
   width: iconSize
   height: iconSize
@@ -54,7 +56,7 @@ Item {
       function P(x, y) { return { x: x * s, y: y * s } }
 
       // Outer rounded inverted triangle.
-      var outer = [P(0.04, 0.12), P(0.96, 0.19), P(0.43, 0.95)]
+      var outer = [P(0.01, 0.08), P(0.99, 0.15), P(0.44, 0.99)]
       var cx = (outer[0].x + outer[1].x + outer[2].x) / 3
       var cy = (outer[0].y + outer[1].y + outer[2].y) / 3
 
@@ -78,5 +80,15 @@ Item {
       roundedPoly(ctx, inner, 0.06 * s)
       ctx.fill()
     }
+  }
+
+  Rectangle {
+    visible: root.crossed
+    anchors.centerIn: parent
+    width: parent.width * 1.25
+    height: Math.max(2, parent.height * 0.14)
+    radius: height / 2
+    color: root.color
+    rotation: -45
   }
 }

@@ -313,12 +313,11 @@ Panel {
         ? "Proton VPN: Disconnected · right-click to connect " + root.shortLabelFor(root.targetName)
         : "Proton VPN: no WireGuard configs")
     iconComponent: Component {
-      Text {
-        anchors.centerIn: parent
-        text: "󰖂"
-        color: root.barForeground
-        font.family: root.bar ? root.bar.fontFamily : Style.font.family
-        font.pixelSize: Style.bar.iconFont
+      Image {
+        source: Qt.resolvedUrl("icon.png")
+        fillMode: Image.PreserveAspectFit
+        smooth: true
+        mipmap: true
         opacity: root.connected ? 1.0 : 0.45
         Behavior on opacity { NumberAnimation { duration: 160 } }
       }
@@ -369,11 +368,13 @@ Panel {
           foreground: root.barForeground
           fontFamily: root.bar ? root.bar.fontFamily : Style.font.family
           iconComponent: Component {
-            Text {
-              text: "󰖂"
-              color: root.barForeground
-              font.family: root.bar ? root.bar.fontFamily : Style.font.family
-              font.pixelSize: Style.font.display
+            Image {
+              width: Style.font.display
+              height: Style.font.display
+              source: Qt.resolvedUrl("icon.png")
+              fillMode: Image.PreserveAspectFit
+              smooth: true
+              mipmap: true
               opacity: root.connected ? 1.0 : 0.45
               Behavior on opacity { NumberAnimation { duration: 160 } }
             }

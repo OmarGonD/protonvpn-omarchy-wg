@@ -17,7 +17,7 @@ instead — this plugin deliberately mirrors its UI.
 
 ## Features
 
-- Bar icon (`󰖂`), dimmed when disconnected; tooltip shows the active server
+- Proton VPN mark in the bar, dimmed when disconnected; tooltip shows the active server
 - Left click: panel · right click: toggle last-used tunnel · middle click: refresh
 - Panel: current server, country flag, endpoint; live uptime, tunnel IP,
   download/upload rate and totals
@@ -104,7 +104,7 @@ omarchy plugin enable io.github.lajosdeme.protonvpn-wireguard
 
 ## Credits
 
-UI structure and the tunnel-stats helpers follow
+UI structure, the Proton VPN icon (`icon.png`) and the tunnel-stats helpers follow
 [nameless312/protonvpn-plugin-omarchy](https://github.com/nameless312/protonvpn-plugin-omarchy) (MIT).
 The original waybar/WireGuard approach came from
 [rulonder's Omarchy discussion](https://github.com/basecamp/omarchy/discussions/1366).

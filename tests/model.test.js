@@ -1,4 +1,4 @@
-// Unit tests for Model.js — run with `node --test tests/`.
+// Unit tests for Model.js — run with `node --test tests/model.test.js`.
 // Model.js is a QML JS library (`.pragma library`), so we strip that directive
 // and evaluate the file in a vm sandbox to get at its functions.
 const test = require("node:test")

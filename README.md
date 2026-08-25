@@ -95,7 +95,7 @@ Per-widget settings live in `~/.config/omarchy/shell.json` on the widget entry:
 ## Development
 
 ```sh
-node --test tests/          # unit tests for Model.js
+node --test tests/model.test.js   # unit tests for Model.js
 omarchy plugin validate .   # manifest check
 ln -s "$PWD" ~/.config/omarchy/plugins/io.github.lajosdeme.protonvpn-wireguard
 omarchy-shell shell rescanPlugins

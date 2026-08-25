@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.lajosdeme.protonvpn-wireguard",
+  "name": "Proton VPN (WireGuard)",
+  "version": "1.0.0",
+  "author": "lajosdeme",
+  "license": "MIT",
+  "description": "Connect to Proton VPN through your own WireGuard configs in /etc/wireguard. Works on the Free plan: pick any country you have a config for. Status and live tunnel stats in the bar.",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "Panel.qml"
+  },
+  "barWidget": {
+    "displayName": "Proton VPN (WireGuard)",
+    "description": "Toggle and switch Proton VPN WireGuard tunnels from the bar.",
+    "category": "Network",
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": {
+      "configDir": "/etc/wireguard",
+      "refreshIntervalSec": 15
+    },
+    "schema": [
+      {
+        "key": "configDir",
+        "type": "string",
+        "label": "WireGuard config directory",
+        "defaultValue": "/etc/wireguard"
+      },
+      {
+        "key": "refreshIntervalSec",
+        "type": "integer",
+        "label": "Refresh interval while closed (seconds)",
+        "min": 3,
+        "max": 300,
+        "step": 1,
+        "defaultValue": 15
+      }
+    ]
+  }
+}

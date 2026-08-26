@@ -59,6 +59,8 @@ The script:
   widget can read server names while private keys stay hidden from other users
 
 Re-run it after `omarchy plugin update` if the release notes say the helper changed.
+After any `omarchy plugin update`, run `omarchy restart shell` — the shell does not always
+hot-reload a widget whose files were replaced by a git pull.
 
 ### 3. Get configs
 

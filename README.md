@@ -118,6 +118,14 @@ Per-widget settings live in `~/.config/omarchy/shell.json` on the widget entry:
   constant strings that read inputs only from positional parameters.
 - Only comment lines and `Endpoint` are read from your configs. Private keys
   never leave the files.
+- **Trust model of `install.sh`.** It elevates with `sudo`, so run it only from
+  a checkout you trust — a clean `omarchy plugin add` of this repository. It
+  reads the helper into memory before the first password prompt, installs
+  those exact bytes from stdin, and verifies the installed file's SHA-256 as
+  root, so nothing on disk is re-read after you authenticate (no swap-during-
+  prompt window). It cannot protect against code that already runs as your
+  user before you start it; no user-run installer can, and such code already
+  has root through sudo's credential cache or a hijacked `sudo` in your PATH.
 - `uninstall.sh` removes the grant; the plugin dir alone never held it.
 
 ## Development
@@ -125,6 +133,7 @@ Per-widget settings live in `~/.config/omarchy/shell.json` on the widget entry:
 ```sh
 node --test tests/model.test.js   # unit tests for Model.js
 tests/toggle.test.sh              # input validation of the privileged wrapper (no root needed)
+tests/install.test.sh             # install.sh under DESTDIR with a sudo shim, incl. a swap-during-install attempt
 omarchy plugin validate .   # manifest check
 ln -s "$PWD" ~/.config/omarchy/plugins/io.github.lajosdeme.protonvpn-wireguard
 omarchy restart shell        # symlinked dirs are not hot-reloaded; restart after edits

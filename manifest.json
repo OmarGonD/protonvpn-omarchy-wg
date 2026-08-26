@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.lajosdeme.protonvpn-wireguard",
   "name": "Proton VPN (WireGuard)",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "author": "lajosdeme",
   "license": "MIT",
   "description": "Connect to Proton VPN through your own WireGuard configs in /etc/wireguard. Works on the Free plan: pick any country you have a config for. Status and live tunnel stats in the bar.",

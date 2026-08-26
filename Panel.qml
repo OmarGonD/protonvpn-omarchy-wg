@@ -22,6 +22,10 @@ Panel {
   readonly property string configDir: String(root.setting("configDir", "/etc/wireguard"))
   readonly property int refreshIntervalSec: Math.max(3, Number(root.setting("refreshIntervalSec", 15)) || 15)
   readonly property string stateFile: Quickshell.env("HOME") + "/.local/state/protonvpn-omarchy-wg/last"
+  // The only privileged command. install.sh puts this root-owned wrapper in
+  // place and grants it (and nothing else) to wheel via sudoers; it accepts
+  // `up|down <name>` for root-owned configs in the config dir and refuses paths.
+  readonly property string toggleHelper: "/usr/local/lib/protonvpn-omarchy-wg/protonvpn-wg-toggle"
 
   // name -> { name, server, endpoint, countryCode, free }
   property var configs: ({})
@@ -103,10 +107,10 @@ Panel {
     root.pendingAction = "connect"
     root.pendingName = target
     actionProc.command = ["bash", "-c",
-      'set -e; cur="$1"; target="$2"; '
-      + 'if [ -n "$cur" ] && [ "$cur" != "$target" ]; then sudo -n wg-quick down "$cur"; fi; '
-      + 'if [ "$cur" != "$target" ]; then sudo -n wg-quick up "$target"; fi',
-      "bash", root.activeName, target]
+      'set -e; helper="$1"; cur="$2"; target="$3"; '
+      + 'if [ -n "$cur" ] && [ "$cur" != "$target" ]; then sudo -n "$helper" down "$cur"; fi; '
+      + 'if [ "$cur" != "$target" ]; then sudo -n "$helper" up "$target"; fi',
+      "bash", root.toggleHelper, root.activeName, target]
     actionProc.running = true
   }
 
@@ -117,7 +121,7 @@ Panel {
     root.errorText = ""
     root.pendingAction = "disconnect"
     root.pendingName = root.activeName
-    actionProc.command = ["sudo", "-n", "wg-quick", "down", root.activeName]
+    actionProc.command = ["sudo", "-n", root.toggleHelper, "down", root.activeName]
     actionProc.running = true
   }
 
@@ -228,8 +232,8 @@ Panel {
       if (exitCode !== 0) {
         var msg = Model.lastMessageLine(actionStderr.text) || Model.lastMessageLine(actionStdout.text)
           || ("wg-quick failed (exit " + exitCode + ")")
-        if (/password is required|a terminal is required/i.test(msg)) {
-          msg = "sudo needs a password for wg-quick — run install.sh from the plugin repo to allow it."
+        if (/password is required|a terminal is required|command not found|No such file|not allowed to execute/i.test(msg)) {
+          msg = "The privileged helper isn't installed or allowed — run install.sh from the plugin directory."
         }
         root.errorText = msg
         root.notify("Proton VPN error", msg)

@@ -2,43 +2,96 @@
 # One-time system setup for the Proton VPN (WireGuard) Omarchy plugin.
 #
 #   1. Installs wireguard-tools and libnotify if missing.
-#   2. Lets members of `wheel` run wg-quick without a password, so the bar
-#      widget can bring tunnels up/down without a prompt.
+#   2. Installs bin/protonvpn-wg-toggle as root into
+#      /usr/local/lib/protonvpn-omarchy-wg/ and lets members of `wheel` run
+#      that one command without a password. The wrapper only accepts
+#      `up|down <name>` for a root-owned config inside /etc/wireguard, so the
+#      grant cannot be turned into "run any WireGuard config as root".
 #   3. Makes /etc/wireguard readable by `wheel` only (root:wheel, 750/640),
 #      so the widget can list configs and read server names while private
 #      keys stay hidden from other users.
 #
-# The plugin itself is installed separately:
-#   omarchy plugin add https://github.com/lajosdeme/protonvpn-omarchy-wg.git --enable
+# Re-run after updating the plugin to pick up wrapper changes. Undo with
+# ./uninstall.sh. Pass --yes to replace an existing, different sudoers rule
+# without being asked.
 set -euo pipefail
 
-CONFIG_DIR="${1:-/etc/wireguard}"
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+CONFIG_DIR=/etc/wireguard
+HELPER_DIR=/usr/local/lib/protonvpn-omarchy-wg
+HELPER="$HELPER_DIR/protonvpn-wg-toggle"
+SUDOERS_FILE=/etc/sudoers.d/protonvpn-omarchy-wg
+LEGACY_SUDOERS_FILE=/etc/sudoers.d/wg-quick
+ASSUME_YES=0
+
+for arg in "$@"; do
+  case $arg in
+    --yes | -y) ASSUME_YES=1 ;;
+    -h | --help)
+      sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
+      exit 0
+      ;;
+    *) echo "unknown argument: $arg" >&2; exit 64 ;;
+  esac
+done
 
 info() { printf '\033[0;34m[INFO]\033[0m %s\n' "$*"; }
 ok() { printf '\033[0;32m[OK]\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m[WARN]\033[0m %s\n' "$*"; }
 die() { printf '\033[0;31m[ERROR]\033[0m %s\n' "$*" >&2; exit 1; }
 
+confirm() {
+  (( ASSUME_YES )) && return 0
+  local reply
+  read -r -p "$1 [y/N] " reply
+  [[ $reply == [yY]* ]]
+}
+
 [[ $EUID -eq 0 ]] && die "Run as your normal user, not root (sudo is used where needed)."
 id -nG "$USER" | tr ' ' '\n' | grep -qx wheel || die "$USER is not in the wheel group. Run: sudo usermod -aG wheel $USER, then log out and back in."
+[[ -f $SCRIPT_DIR/bin/protonvpn-wg-toggle ]] || die "bin/protonvpn-wg-toggle not found next to this script."
 
 info "Checking packages..."
 missing=()
 for pkg in wireguard-tools libnotify; do
   pacman -Qi "$pkg" &>/dev/null || missing+=("$pkg")
 done
-if ((${#missing[@]})); then
+if (( ${#missing[@]} )); then
   sudo pacman -S --needed --noconfirm "${missing[@]}"
 fi
 ok "wireguard-tools and libnotify present"
 
-info "Configuring passwordless wg-quick for wheel..."
-sudo install -m 0440 /dev/stdin /etc/sudoers.d/wg-quick <<'EOF'
-# Installed by protonvpn-omarchy-wg: let wheel toggle WireGuard tunnels without a password.
-%wheel ALL=(ALL) NOPASSWD: /usr/bin/wg-quick
-EOF
-sudo visudo -cf /etc/sudoers.d/wg-quick >/dev/null || { sudo rm -f /etc/sudoers.d/wg-quick; die "sudoers syntax check failed"; }
-ok "/etc/sudoers.d/wg-quick installed"
+info "Installing the privileged helper to $HELPER..."
+sudo install -d -o root -g root -m 755 "$HELPER_DIR"
+sudo install -o root -g root -m 755 "$SCRIPT_DIR/bin/protonvpn-wg-toggle" "$HELPER"
+ok "helper installed (root:root 755)"
+
+info "Configuring passwordless access to the helper for wheel..."
+sudoers_rule="# Installed by protonvpn-omarchy-wg. Grants only the validating wrapper, never wg-quick itself.
+%wheel ALL=(root) NOPASSWD: $HELPER
+"
+if [[ -f $SUDOERS_FILE ]] && [[ $(sudo cat "$SUDOERS_FILE") != "$sudoers_rule" ]]; then
+  warn "$SUDOERS_FILE exists with different content:"
+  sudo cat "$SUDOERS_FILE" | sed 's/^/    /'
+  confirm "Replace it?" || die "Left $SUDOERS_FILE untouched."
+fi
+printf '%s' "$sudoers_rule" | sudo install -m 0440 -o root -g root /dev/stdin "$SUDOERS_FILE"
+sudo visudo -cf "$SUDOERS_FILE" >/dev/null || { sudo rm -f "$SUDOERS_FILE"; die "sudoers syntax check failed"; }
+ok "$SUDOERS_FILE installed"
+
+# Earlier versions of this plugin (and the proton-vpn-arch waybar script it
+# replaced) granted /usr/bin/wg-quick with unrestricted arguments, which lets
+# any wheel process run an arbitrary config's hooks as root. Retire it.
+if [[ -f $LEGACY_SUDOERS_FILE ]] && sudo grep -q 'wg-quick' "$LEGACY_SUDOERS_FILE"; then
+  warn "$LEGACY_SUDOERS_FILE grants wg-quick directly, which is a passwordless root primitive:"
+  sudo cat "$LEGACY_SUDOERS_FILE" | sed 's/^/    /'
+  if confirm "Remove it? (the plugin no longer needs it)"; then
+    sudo rm -f "$LEGACY_SUDOERS_FILE"
+    ok "removed $LEGACY_SUDOERS_FILE"
+  else
+    warn "kept $LEGACY_SUDOERS_FILE — consider removing it by hand"
+  fi
+fi
 
 info "Setting permissions on $CONFIG_DIR..."
 sudo mkdir -p "$CONFIG_DIR"
@@ -46,7 +99,7 @@ sudo chown root:wheel "$CONFIG_DIR"
 sudo chmod 750 "$CONFIG_DIR"
 shopt -s nullglob
 confs=("$CONFIG_DIR"/*.conf)
-if ((${#confs[@]})); then
+if (( ${#confs[@]} )); then
   sudo chown root:wheel "${confs[@]}"
   sudo chmod 640 "${confs[@]}"
   ok "${#confs[@]} config(s) set to root:wheel 640"
@@ -57,13 +110,21 @@ else
 fi
 
 info "Verifying..."
-if sudo -n wg-quick --help &>/dev/null; then
-  ok "sudo -n wg-quick works without a password"
+if sudo -n "$HELPER" up /tmp/not-a-name 2>/dev/null; then
+  die "the helper accepted a path argument — refusing to continue"
+fi
+rc=0
+sudo -n "$HELPER" up no-such-cfg &>/dev/null || rc=$?
+if (( rc == 66 )); then
+  ok "sudo -n runs the helper without a password and the helper validates its input"
 else
-  warn "sudo -n wg-quick still prompts. Log out and back in, then re-check with: sudo -n wg-quick --help"
+  warn "sudo -n $HELPER did not run cleanly (rc=$rc). Log out and back in, then re-run this script."
+fi
+if sudo -n /usr/bin/wg-quick --help &>/dev/null; then
+  warn "wg-quick itself is still passwordless via some other sudoers rule — check /etc/sudoers.d/"
 fi
 ls "$CONFIG_DIR" >/dev/null && ok "$CONFIG_DIR is readable by $USER"
 
 echo
-ok "System setup done. Now install the widget:"
+ok "System setup done. If the widget is already enabled it works immediately; otherwise:"
 echo "  omarchy plugin add https://github.com/lajosdeme/protonvpn-omarchy-wg.git --enable"

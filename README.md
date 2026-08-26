@@ -36,23 +36,31 @@ instead.
 
 ## Install
 
-### 1. System setup (once)
+### 1. Add the plugin
 
 ```sh
-git clone https://github.com/lajosdeme/protonvpn-omarchy-wg.git
-cd protonvpn-omarchy-wg
-./install.sh
+omarchy plugin add https://github.com/lajosdeme/protonvpn-omarchy-wg.git --enable
+```
+
+### 2. System setup (once, asks for your password)
+
+```sh
+~/.config/omarchy/plugins/io.github.lajosdeme.protonvpn-wireguard/install.sh
 ```
 
 The script:
 
 - installs `wireguard-tools` / `libnotify` if missing
-- writes `/etc/sudoers.d/wg-quick` so `wheel` can run `/usr/bin/wg-quick`
-  without a password (that is the only command it grants)
+- installs `bin/protonvpn-wg-toggle` as root into `/usr/local/lib/protonvpn-omarchy-wg/`
+  and writes `/etc/sudoers.d/protonvpn-omarchy-wg` so `wheel` can run **that one
+  wrapper** without a password — never `wg-quick` itself (see Security notes)
+- offers to remove the older `/etc/sudoers.d/wg-quick` rule if you had one
 - sets `/etc/wireguard` to `root:wheel 750` and the configs to `640`, so the
   widget can read server names while private keys stay hidden from other users
 
-### 2. Get configs
+Re-run it after `omarchy plugin update` if the release notes say the helper changed.
+
+### 3. Get configs
 
 1. Sign in at <https://account.protonvpn.com/downloads>
 2. **WireGuard configuration** → platform **GNU/Linux** → pick servers → download
@@ -62,16 +70,22 @@ The script:
 sudo install -o root -g wheel -m 640 ~/Downloads/*.conf /etc/wireguard/
 ```
 
-Name them however you like (`omarchy-US.conf`, `nl-1.conf`, ...); the widget
-reads the country from the Proton server comment inside the file.
+Name them however you like (`omarchy-US.conf`, `nl-1.conf`, ...) — letters,
+digits, `-`, `_`, `.`; up to 15 characters (a kernel interface-name limit). The
+widget reads the country from the Proton server comment inside the file.
 
-### 3. Add the plugin
+Move the widget with `omarchy bar move io.github.lajosdeme.protonvpn-wireguard --section right`.
+
+## Remove
 
 ```sh
-omarchy plugin add https://github.com/lajosdeme/protonvpn-omarchy-wg.git --enable
+~/.config/omarchy/plugins/io.github.lajosdeme.protonvpn-wireguard/uninstall.sh
+omarchy plugin remove io.github.lajosdeme.protonvpn-wireguard
 ```
 
-Move it around with `omarchy bar move io.github.lajosdeme.protonvpn-wireguard --section right`.
+`uninstall.sh` brings down any active tunnel, deletes the sudoers rule and the
+helper, and leaves `/etc/wireguard` alone. Removing the plugin without running it
+leaves the passwordless rule in place — don't skip it.
 
 ## Settings
 
@@ -85,17 +99,30 @@ Per-widget settings live in `~/.config/omarchy/shell.json` on the widget entry:
 ## Security notes
 
 - The plugin runs unsandboxed inside `omarchy-shell` like every Omarchy plugin.
-  Review `Panel.qml` and `Model.js` before enabling.
-- Every subprocess is an argv vector. The two bash snippets are constant
-  strings that read inputs only from positional parameters.
+  Review `Panel.qml`, `Model.js`, and `bin/protonvpn-wg-toggle` before enabling.
+- **What the sudoers rule grants.** Only `/usr/local/lib/protonvpn-omarchy-wg/protonvpn-wg-toggle`
+  (root-owned, not writable by `wheel`). The wrapper accepts exactly
+  `up|down <name>`, requires `<name>` to match `^[A-Za-z0-9_][A-Za-z0-9_.-]{0,14}$`
+  (no slashes, so it can never be a path), and requires
+  `/etc/wireguard/<name>.conf` to exist, be owned by root, and not be
+  group/world-writable before it `exec`s `wg-quick`. That closes the obvious
+  hole of granting `wg-quick` directly, where any wheel process could point it
+  at its own config file and have `PreUp` hooks run as root.
+- **Residual risk you accept:** any process running as your user can toggle
+  your VPN tunnels without a password. It cannot pick which config file runs,
+  only which of the root-owned ones in `/etc/wireguard` — and it can't write
+  there.
+- Every subprocess is an argv vector. The two bash snippets in `Panel.qml` are
+  constant strings that read inputs only from positional parameters.
 - Only comment lines and `Endpoint` are read from your configs. Private keys
   never leave the files.
-- The only privileged command is `sudo -n wg-quick up|down <name>`.
+- `uninstall.sh` removes the grant; the plugin dir alone never held it.
 
 ## Development
 
 ```sh
 node --test tests/model.test.js   # unit tests for Model.js
+tests/toggle.test.sh              # input validation of the privileged wrapper (no root needed)
 omarchy plugin validate .   # manifest check
 ln -s "$PWD" ~/.config/omarchy/plugins/io.github.lajosdeme.protonvpn-wireguard
 omarchy restart shell        # symlinked dirs are not hot-reloaded; restart after edits

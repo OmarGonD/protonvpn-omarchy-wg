@@ -232,7 +232,9 @@ Panel {
       if (exitCode !== 0) {
         var msg = Model.lastMessageLine(actionStderr.text) || Model.lastMessageLine(actionStdout.text)
           || ("wg-quick failed (exit " + exitCode + ")")
-        if (/password is required|a terminal is required|command not found|No such file|not allowed to execute/i.test(msg)) {
+        // sudo -n / helper failures only — not wg-quick's own
+        // "resolvconf: command not found" (or locale equivalents).
+        if (/password is required|a terminal is required|not allowed to execute|sudo:.*(?:command not found|No such file)/i.test(msg)) {
           msg = "The privileged helper isn't installed or allowed — run install.sh from the plugin directory."
         }
         root.errorText = msg

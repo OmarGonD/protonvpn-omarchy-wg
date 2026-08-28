@@ -30,7 +30,7 @@ instead.
 ## Requirements
 
 - Omarchy 4.x (Quattro shell)
-- `wireguard-tools`, `libnotify`, `iproute2`, `bash` (standard on Omarchy)
+- `wireguard-tools`, `libnotify`, `openresolv`, `iproute2`, `bash` (the first three are installed by `install.sh`)
 - Your user in the `wheel` group
 - Proton VPN WireGuard configs in `/etc/wireguard/*.conf`
 
@@ -50,7 +50,7 @@ omarchy plugin add https://github.com/lajosdeme/protonvpn-omarchy-wg.git --enabl
 
 The script:
 
-- installs `wireguard-tools` / `libnotify` if missing
+- installs `wireguard-tools` / `libnotify` / `openresolv` if missing (`openresolv` provides `resolvconf`, which `wg-quick` needs for Proton's `DNS =` line)
 - installs `bin/protonvpn-wg-toggle` as root into `/usr/local/lib/protonvpn-omarchy-wg/`
   and writes `/etc/sudoers.d/protonvpn-omarchy-wg` so `wheel` can run **that one
   wrapper** without a password — never `wg-quick` itself (see Security notes)
@@ -66,17 +66,57 @@ hot-reload a widget whose files were replaced by a git pull.
 
 1. Sign in at <https://account.protonvpn.com/downloads>
 2. **WireGuard configuration** → platform **GNU/Linux** → pick servers → download
-3. Install them:
+3. Rename them to ≤15 characters and install. Proton's download page names
+   files like `protonvpn_<user>-ES-74.conf` (always longer than the kernel
+   interface-name limit of 15), so a verbatim copy into `/etc/wireguard` is
+   refused by the toggle wrapper:
 
 ```sh
-sudo install -o root -g wheel -m 640 ~/Downloads/*.conf /etc/wireguard/
+sudo install -o root -g wheel -m 640 \
+  ~/Downloads/protonvpn_*-ES-74.conf /etc/wireguard/omarchy-ES.conf
 ```
 
 Name them however you like (`omarchy-US.conf`, `nl-1.conf`, ...) — letters,
-digits, `-`, `_`, `.`; up to 15 characters (a kernel interface-name limit). The
-widget reads the country from the Proton server comment inside the file.
+digits, `-`, `_`, `.`; up to 15 characters. The widget reads the country from
+the Proton server comment inside the file. `install.sh` also warns about any
+already-installed file whose name is too long.
 
 Move the widget with `omarchy bar move io.github.lajosdeme.protonvpn-wireguard --section right`.
+
+### DNS / resolv.conf
+
+Proton's WireGuard configs include a `DNS =` line. `wg-quick` applies that by
+calling `resolvconf` (`openresolv`, installed by `install.sh`).
+
+On Omarchy, `/etc/resolv.conf` is a symlink to systemd-resolved's stub
+(`../run/systemd/resolve/stub-resolv.conf`). This `openresolv` has no
+systemd-resolved backend, so the first `wg-quick up` fails with:
+
+```
+resolvconf: signature mismatch: /etc/resolv.conf
+resolvconf: run `resolvconf -u` to update
+```
+
+Pick one:
+
+**Let openresolv take over `/etc/resolv.conf`** — Proton DNS while the tunnel
+is up; systemd-resolved's stub is no longer consulted:
+
+```sh
+sudo resolvconf -u
+```
+
+**Keep systemd-resolved and your current resolver.** Strip `DNS =` so
+`wg-quick` never touches resolv.conf:
+
+```sh
+sudo sed -i '/^DNS = /d' /etc/wireguard/<name>.conf
+```
+
+The second option is not a leak if `AllowedIPs` is a full tunnel
+(`0.0.0.0/0, ::/0`): DNS queries still go through the encrypted tunnel to
+whatever resolver you already use. It *is* a leak concern if you specifically
+wanted Proton's own DNS servers.
 
 ## Remove
 

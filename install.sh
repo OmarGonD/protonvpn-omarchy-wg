@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One-time system setup for the Proton VPN (WireGuard) Omarchy plugin.
 #
-#   1. Installs wireguard-tools and libnotify if missing.
+#   1. Installs wireguard-tools, libnotify and openresolv if missing.
 #   2. Installs bin/protonvpn-wg-toggle as root into
 #      /usr/local/lib/protonvpn-omarchy-wg/ and lets members of `wheel` run
 #      that one command without a password. The wrapper only accepts
@@ -55,6 +55,34 @@ confirm() {
   [[ $reply == [yY]* ]]
 }
 
+# Proton download names look like protonvpn_<user>-ES-74. Prefer omarchy-ES,
+# then omarchy-ES-74 if that name is already taken and still fits in 15 chars.
+suggest_ifname() {
+  local base=$1 cc num suggested
+  if [[ $base =~ (^|[^A-Za-z])([A-Za-z]{2})-([0-9]+)$ ]]; then
+    cc=${BASH_REMATCH[2]^^}
+    num=${BASH_REMATCH[3]}
+    suggested="omarchy-$cc"
+    if [[ -e $DESTDIR$CONFIG_DIR/$suggested.conf ]]; then
+      local alt="omarchy-$cc-$num"
+      if (( ${#alt} <= 15 )); then
+        suggested=$alt
+      fi
+    fi
+    printf '%s\n' "$suggested"
+    return
+  fi
+  printf '%s\n' "omarchy-vpn"
+}
+
+# True when systemd-resolved is running and /etc/resolv.conf is still its
+# stub symlink — i.e. openresolv has not taken the file over yet.
+systemd_resolved_owns_resolv_conf() {
+  systemctl is-active --quiet systemd-resolved 2>/dev/null || return 1
+  [[ -L /etc/resolv.conf ]] || return 1
+  [[ $(readlink -- /etc/resolv.conf) == *systemd/resolve* ]]
+}
+
 [[ $EUID -eq 0 ]] && die "Run as your normal user, not root (sudo is used where needed)."
 id -nG "$USER" | tr ' ' '\n' | grep -qx wheel || die "$USER is not in the wheel group. Run: sudo usermod -aG wheel $USER, then log out and back in."
 [[ -f $SCRIPT_DIR/bin/protonvpn-wg-toggle ]] || die "bin/protonvpn-wg-toggle not found next to this script."
@@ -67,13 +95,15 @@ helper_sha=$(printf '%s\n' "$helper_src" | sha256sum | cut -d' ' -f1)
 
 info "Checking packages..."
 missing=()
-for pkg in wireguard-tools libnotify; do
+# openresolv provides resolvconf, which wg-quick calls for every Proton
+# config's DNS = line. wireguard-tools does not ship it on Arch.
+for pkg in wireguard-tools libnotify openresolv; do
   pacman -Qi "$pkg" &>/dev/null || missing+=("$pkg")
 done
 if (( ${#missing[@]} )); then
   sudo pacman -S --needed --noconfirm "${missing[@]}"
 fi
-ok "wireguard-tools and libnotify present"
+ok "wireguard-tools, libnotify and openresolv present"
 
 info "Installing the privileged helper to $HELPER..."
 sudo install -d -o root -g root -m 755 "$DESTDIR$HELPER_DIR"
@@ -123,10 +153,36 @@ if (( ${#confs[@]} )); then
   sudo chown root:wheel "${confs[@]}"
   sudo chmod 640 "${confs[@]}"
   ok "${#confs[@]} config(s) set to root:wheel 640"
+  # Proton's download page names files protonvpn_<user>-<CC>-<N>.conf,
+  # which is longer than IFNAMSIZ-1 (15). The wrapper refuses those names.
+  for conf in "${confs[@]}"; do
+    base=$(basename -- "$conf" .conf)
+    if (( ${#base} > 15 )); then
+      suggested=$(suggest_ifname "$base")
+      warn "$base.conf is ${#base} characters; kernel interface names are at most 15."
+      echo "  The widget will not be able to use this file until you rename it, e.g.:"
+      echo "    sudo mv $CONFIG_DIR/$base.conf $CONFIG_DIR/$suggested.conf"
+    fi
+  done
 else
   warn "No .conf files in $CONFIG_DIR yet."
   echo "  Download WireGuard configs at https://account.protonvpn.com/downloads (platform: GNU/Linux),"
-  echo "  then: sudo install -o root -g wheel -m 640 ~/Downloads/*.conf $CONFIG_DIR/"
+  echo "  rename them to ≤15 characters (Proton's default names are longer), then:"
+  echo "    sudo install -o root -g wheel -m 640 ~/Downloads/omarchy-XX.conf $CONFIG_DIR/"
+fi
+
+# Proton configs include DNS =, so wg-quick calls resolvconf. On Omarchy,
+# /etc/resolv.conf is a systemd-resolved stub and this openresolv has no
+# resolvectl backend — the first `up` fails with "signature mismatch"
+# until the user picks one of the two options below. Don't change the
+# file for them: taking over resolv.conf is a policy choice.
+if [[ -z $DESTDIR ]] && systemd_resolved_owns_resolv_conf; then
+  warn "systemd-resolved owns /etc/resolv.conf; Proton's DNS = line will fail until you pick one:"
+  echo "  1. sudo resolvconf -u"
+  echo "     openresolv replaces the systemd-resolved stub; Proton DNS while the tunnel is up."
+  echo "  2. sudo sed -i '/^DNS = /d' $CONFIG_DIR/<name>.conf"
+  echo "     wg-quick leaves resolv.conf alone; your current resolver stays (reached"
+  echo "     through the tunnel if AllowedIPs is 0.0.0.0/0)."
 fi
 
 if [[ -n $DESTDIR ]]; then

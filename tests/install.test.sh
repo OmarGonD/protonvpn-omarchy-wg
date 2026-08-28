@@ -47,6 +47,14 @@ exec "$@"
 EOF
 cat >"$WORK/shims/pacman" <<'EOF'
 #!/bin/bash
+# Record invocations so the test can assert openresolv is requested.
+# Pretend every package except openresolv is already installed.
+if [[ -n ${PACMAN_LOG:-} ]]; then
+  printf '%s\n' "$*" >>"$PACMAN_LOG"
+fi
+if [[ $1 == -Qi && ${2:-} == openresolv ]]; then
+  exit 1
+fi
 exit 0
 EOF
 cat >"$WORK/shims/id" <<'EOF'
@@ -58,9 +66,24 @@ chmod +x "$WORK/shims/"*
 expected_sha=$(sha256sum "$ROOT/bin/protonvpn-wg-toggle" | cut -d' ' -f1)
 
 # ---- clean install
-out=$(cd "$WORK/repo" && DESTDIR="$WORK/dest" PATH="$WORK/shims:$PATH" ./install.sh --yes 2>&1)
+out=$(cd "$WORK/repo" && DESTDIR="$WORK/dest" PACMAN_LOG="$WORK/pacman.log" PATH="$WORK/shims:$PATH" ./install.sh --yes 2>&1)
 rc=$?
 if (( rc == 0 )); then pass "install.sh completes under DESTDIR"; else fail "install.sh completes under DESTDIR (rc=$rc)" "$out"; fi
+if grep -qE -- '-S .*openresolv' "$WORK/pacman.log" 2>/dev/null; then
+  pass "install.sh installs openresolv when it is missing"
+else
+  fail "install.sh installs openresolv when it is missing" "$(cat "$WORK/pacman.log" 2>&1)"$'\n'"$out"
+fi
+if grep -q "wireguard-tools, libnotify and openresolv present" <<<"$out"; then
+  pass "install.sh reports openresolv among present packages"
+else
+  fail "install.sh reports openresolv among present packages" "$out"
+fi
+if grep -q "systemd-resolved owns" <<<"$out"; then
+  fail "DESTDIR install must not print the live systemd-resolved DNS notice" "$out"
+else
+  pass "DESTDIR install skips the live systemd-resolved DNS notice"
+fi
 
 helper="$WORK/dest/usr/local/lib/protonvpn-omarchy-wg/protonvpn-wg-toggle"
 if [[ -f $helper ]] && [[ $(stat -c %a "$helper") == 755 ]]; then pass "helper installed with mode 755"; else fail "helper installed with mode 755" "$(ls -la "$helper" 2>&1)"; fi
@@ -88,6 +111,31 @@ if (( rc == 0 )) && [[ -f $helper3 ]] && ! grep -q TAMPERED "$helper3" && [[ $(s
   pass "installed helper is the pre-authentication bytes, not the swapped file"
 else
   fail "installed helper is the pre-authentication bytes, not the swapped file (rc=$rc)" "$out"
+fi
+
+# ---- over-long Proton download names are warned about, still chmod'd
+mkdir -p "$WORK/dest-long/etc/wireguard"
+# Dummy interface-only file; never a real private key.
+printf '[Interface]\nAddress = 10.2.0.2/32\nDNS = 10.2.0.1\n' >"$WORK/dest-long/etc/wireguard/protonvpn_someone-ES-74.conf"
+printf '[Interface]\nAddress = 10.2.0.2/32\n' >"$WORK/dest-long/etc/wireguard/omarchy-US.conf"
+out=$(cd "$ROOT" && DESTDIR="$WORK/dest-long" PATH="$WORK/shims:$PATH" ./install.sh --yes 2>&1)
+rc=$?
+if (( rc == 0 )); then pass "install.sh completes with a mix of long and short configs"; else fail "install.sh completes with a mix of long and short configs (rc=$rc)" "$out"; fi
+if grep -qE 'protonvpn_someone-ES-74.conf is [0-9]+ characters' <<<"$out" && grep -q 'sudo mv /etc/wireguard/protonvpn_someone-ES-74.conf /etc/wireguard/omarchy-ES.conf' <<<"$out"; then
+  pass "install.sh warns on over-long Proton names and suggests omarchy-ES"
+else
+  fail "install.sh warns on over-long Proton names and suggests omarchy-ES" "$out"
+fi
+if grep -q 'omarchy-US.conf is' <<<"$out"; then
+  fail "install.sh must not warn about a legal 10-character name" "$out"
+else
+  pass "install.sh does not warn about a legal 10-character name"
+fi
+long_mode=$(stat -c %a "$WORK/dest-long/etc/wireguard/protonvpn_someone-ES-74.conf")
+if [[ $long_mode == 640 ]]; then
+  pass "over-long configs are still chmod'd to 640"
+else
+  fail "over-long configs are still chmod'd to 640" "mode=$long_mode"
 fi
 
 if (( failures > 0 )); then echo "$failures failure(s)"; exit 1; fi

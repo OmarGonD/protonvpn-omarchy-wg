@@ -30,7 +30,7 @@ instead.
 ## Requirements
 
 - Omarchy 4.x (Quattro shell)
-- `wireguard-tools`, `libnotify`, `openresolv`, `iproute2`, `bash` (the first three are installed by `install.sh`)
+- `wireguard-tools`, `libnotify`, `iproute2`, `bash` (the first two are installed by `install.sh`)
 - Your user in the `wheel` group
 - Proton VPN WireGuard configs in `/etc/wireguard/*.conf`
 
@@ -50,7 +50,7 @@ omarchy plugin add https://github.com/lajosdeme/protonvpn-omarchy-wg.git --enabl
 
 The script:
 
-- installs `wireguard-tools` / `libnotify` / `openresolv` if missing (`openresolv` provides `resolvconf`, which `wg-quick` needs for Proton's `DNS =` line)
+- installs `wireguard-tools` / `libnotify` if missing
 - installs `bin/protonvpn-wg-toggle` as root into `/usr/local/lib/protonvpn-omarchy-wg/`
   and writes `/etc/sudoers.d/protonvpn-omarchy-wg` so `wheel` can run **that one
   wrapper** without a password — never `wg-quick` itself (see Security notes)
@@ -83,40 +83,25 @@ already-installed file whose name is too long.
 
 Move the widget with `omarchy bar move io.github.lajosdeme.protonvpn-wireguard --section right`.
 
-### DNS / resolv.conf
+### DNS
 
-Proton's WireGuard configs include a `DNS =` line. `wg-quick` applies that by
-calling `resolvconf` (`openresolv`, installed by `install.sh`).
+Proton's configs include a `DNS =` line. Raw `wg-quick` would apply that via
+`resolvconf`, which fights Omarchy's systemd-resolved (typically Cloudflare
+through `omarchy setup dns`). The widget never does that.
 
-On Omarchy, `/etc/resolv.conf` is a symlink to systemd-resolved's stub
-(`../run/systemd/resolve/stub-resolv.conf`). This `openresolv` has no
-systemd-resolved backend, so the first `wg-quick up` fails with:
+The **DNS while connected** setting (widget settings, or `dns` in
+`~/.config/omarchy/shell.json`) chooses the resolver. Default is **Omarchy**:
 
-```
-resolvconf: signature mismatch: /etc/resolv.conf
-resolvconf: run `resolvconf -u` to update
-```
+| Setting | Resolver while the tunnel is up |
+|---------|----------------------------------|
+| `Omarchy` (default) | Whatever systemd-resolved already uses — Cloudflare, Google, DHCP, or custom |
+| `Proton` | The `DNS =` servers from the WireGuard config, applied with `resolvectl` on the tunnel |
 
-Pick one:
-
-**Let openresolv take over `/etc/resolv.conf`** — Proton DNS while the tunnel
-is up; systemd-resolved's stub is no longer consulted:
-
-```sh
-sudo resolvconf -u
-```
-
-**Keep systemd-resolved and your current resolver.** Strip `DNS =` so
-`wg-quick` never touches resolv.conf:
-
-```sh
-sudo sed -i '/^DNS = /d' /etc/wireguard/<name>.conf
-```
-
-The second option is not a leak if `AllowedIPs` is a full tunnel
-(`0.0.0.0/0, ::/0`): DNS queries still go through the encrypted tunnel to
-whatever resolver you already use. It *is* a leak concern if you specifically
-wanted Proton's own DNS servers.
+The tunnel itself does not change: with a full-tunnel `AllowedIPs`
+(`0.0.0.0/0, ::/0`), DNS queries still go through the encrypted tunnel either
+way. Reconnect after changing the setting. Do not run `resolvconf -u` or strip
+`DNS =` from the files; the helper strips that line at connect time and leaves
+`/etc/resolv.conf` alone.
 
 ## Remove
 
@@ -137,6 +122,7 @@ Per-widget settings live in `~/.config/omarchy/shell.json` on the widget entry:
 |----------------------|------------------|--------------------------------------------|
 | `configDir`          | `/etc/wireguard` | Directory scanned for `*.conf`             |
 | `refreshIntervalSec` | `15`             | Status poll interval while the panel is closed |
+| `dns`                | `Omarchy`        | `Omarchy` keeps systemd-resolved; `Proton` uses the config's `DNS =` servers |
 
 ## Security notes
 
@@ -144,12 +130,14 @@ Per-widget settings live in `~/.config/omarchy/shell.json` on the widget entry:
   Review `Panel.qml`, `Model.js`, and `bin/protonvpn-wg-toggle` before enabling.
 - **What the sudoers rule grants.** Only `/usr/local/lib/protonvpn-omarchy-wg/protonvpn-wg-toggle`
   (root-owned, not writable by `wheel`). The wrapper accepts exactly
-  `up|down <name>`, requires `<name>` to match `^[A-Za-z0-9_][A-Za-z0-9_.-]{0,14}$`
-  (no slashes, so it can never be a path), and requires
-  `/etc/wireguard/<name>.conf` to exist, be owned by root, and not be
-  group/world-writable before it `exec`s `wg-quick`. That closes the obvious
-  hole of granting `wg-quick` directly, where any wheel process could point it
-  at its own config file and have `PreUp` hooks run as root.
+  `up|down <name> [omarchy|proton]`, requires `<name>` to match
+  `^[A-Za-z0-9_][A-Za-z0-9_.-]{0,14}$` (no slashes, so it can never be a
+  path), and requires `/etc/wireguard/<name>.conf` to exist, be owned by root,
+  and not be group/world-writable. It then writes a DNS-stripped copy under
+  `/run` and `exec`s `wg-quick` on that helper-owned file — never on a
+  user-supplied path. That closes the obvious hole of granting `wg-quick`
+  directly, where any wheel process could point it at its own config file and
+  have `PreUp` hooks run as root.
 - **Residual risk you accept:** any process running as your user can toggle
   your VPN tunnels without a password. It cannot pick which config file runs,
   only which of the root-owned ones in `/etc/wireguard` — and it can't write

@@ -47,14 +47,6 @@ exec "$@"
 EOF
 cat >"$WORK/shims/pacman" <<'EOF'
 #!/bin/bash
-# Record invocations so the test can assert openresolv is requested.
-# Pretend every package except openresolv is already installed.
-if [[ -n ${PACMAN_LOG:-} ]]; then
-  printf '%s\n' "$*" >>"$PACMAN_LOG"
-fi
-if [[ $1 == -Qi && ${2:-} == openresolv ]]; then
-  exit 1
-fi
 exit 0
 EOF
 cat >"$WORK/shims/id" <<'EOF'
@@ -66,24 +58,9 @@ chmod +x "$WORK/shims/"*
 expected_sha=$(sha256sum "$ROOT/bin/protonvpn-wg-toggle" | cut -d' ' -f1)
 
 # ---- clean install
-out=$(cd "$WORK/repo" && DESTDIR="$WORK/dest" PACMAN_LOG="$WORK/pacman.log" PATH="$WORK/shims:$PATH" ./install.sh --yes 2>&1)
+out=$(cd "$WORK/repo" && DESTDIR="$WORK/dest" PATH="$WORK/shims:$PATH" ./install.sh --yes 2>&1)
 rc=$?
 if (( rc == 0 )); then pass "install.sh completes under DESTDIR"; else fail "install.sh completes under DESTDIR (rc=$rc)" "$out"; fi
-if grep -qE -- '-S .*openresolv' "$WORK/pacman.log" 2>/dev/null; then
-  pass "install.sh installs openresolv when it is missing"
-else
-  fail "install.sh installs openresolv when it is missing" "$(cat "$WORK/pacman.log" 2>&1)"$'\n'"$out"
-fi
-if grep -q "wireguard-tools, libnotify and openresolv present" <<<"$out"; then
-  pass "install.sh reports openresolv among present packages"
-else
-  fail "install.sh reports openresolv among present packages" "$out"
-fi
-if grep -q "systemd-resolved owns" <<<"$out"; then
-  fail "DESTDIR install must not print the live systemd-resolved DNS notice" "$out"
-else
-  pass "DESTDIR install skips the live systemd-resolved DNS notice"
-fi
 
 helper="$WORK/dest/usr/local/lib/protonvpn-omarchy-wg/protonvpn-wg-toggle"
 if [[ -f $helper ]] && [[ $(stat -c %a "$helper") == 755 ]]; then pass "helper installed with mode 755"; else fail "helper installed with mode 755" "$(ls -la "$helper" 2>&1)"; fi

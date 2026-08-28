@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # One-time system setup for the Proton VPN (WireGuard) Omarchy plugin.
 #
-#   1. Installs wireguard-tools, libnotify and openresolv if missing.
+#   1. Installs wireguard-tools and libnotify if missing.
 #   2. Installs bin/protonvpn-wg-toggle as root into
 #      /usr/local/lib/protonvpn-omarchy-wg/ and lets members of `wheel` run
 #      that one command without a password. The wrapper only accepts
-#      `up|down <name>` for a root-owned config inside /etc/wireguard, so the
-#      grant cannot be turned into "run any WireGuard config as root".
+#      `up|down <name> [omarchy|proton]` for a root-owned config inside
+#      /etc/wireguard, so the grant cannot be turned into "run any WireGuard
+#      config as root".
 #   3. Makes /etc/wireguard readable by `wheel` only (root:wheel, 750/640),
 #      so the widget can list configs and read server names while private
 #      keys stay hidden from other users.
@@ -75,14 +76,6 @@ suggest_ifname() {
   printf '%s\n' "omarchy-vpn"
 }
 
-# True when systemd-resolved is running and /etc/resolv.conf is still its
-# stub symlink — i.e. openresolv has not taken the file over yet.
-systemd_resolved_owns_resolv_conf() {
-  systemctl is-active --quiet systemd-resolved 2>/dev/null || return 1
-  [[ -L /etc/resolv.conf ]] || return 1
-  [[ $(readlink -- /etc/resolv.conf) == *systemd/resolve* ]]
-}
-
 [[ $EUID -eq 0 ]] && die "Run as your normal user, not root (sudo is used where needed)."
 id -nG "$USER" | tr ' ' '\n' | grep -qx wheel || die "$USER is not in the wheel group. Run: sudo usermod -aG wheel $USER, then log out and back in."
 [[ -f $SCRIPT_DIR/bin/protonvpn-wg-toggle ]] || die "bin/protonvpn-wg-toggle not found next to this script."
@@ -95,15 +88,13 @@ helper_sha=$(printf '%s\n' "$helper_src" | sha256sum | cut -d' ' -f1)
 
 info "Checking packages..."
 missing=()
-# openresolv provides resolvconf, which wg-quick calls for every Proton
-# config's DNS = line. wireguard-tools does not ship it on Arch.
-for pkg in wireguard-tools libnotify openresolv; do
+for pkg in wireguard-tools libnotify; do
   pacman -Qi "$pkg" &>/dev/null || missing+=("$pkg")
 done
 if (( ${#missing[@]} )); then
   sudo pacman -S --needed --noconfirm "${missing[@]}"
 fi
-ok "wireguard-tools, libnotify and openresolv present"
+ok "wireguard-tools and libnotify present"
 
 info "Installing the privileged helper to $HELPER..."
 sudo install -d -o root -g root -m 755 "$DESTDIR$HELPER_DIR"
@@ -169,20 +160,6 @@ else
   echo "  Download WireGuard configs at https://account.protonvpn.com/downloads (platform: GNU/Linux),"
   echo "  rename them to ≤15 characters (Proton's default names are longer), then:"
   echo "    sudo install -o root -g wheel -m 640 ~/Downloads/omarchy-XX.conf $CONFIG_DIR/"
-fi
-
-# Proton configs include DNS =, so wg-quick calls resolvconf. On Omarchy,
-# /etc/resolv.conf is a systemd-resolved stub and this openresolv has no
-# resolvectl backend — the first `up` fails with "signature mismatch"
-# until the user picks one of the two options below. Don't change the
-# file for them: taking over resolv.conf is a policy choice.
-if [[ -z $DESTDIR ]] && systemd_resolved_owns_resolv_conf; then
-  warn "systemd-resolved owns /etc/resolv.conf; Proton's DNS = line will fail until you pick one:"
-  echo "  1. sudo resolvconf -u"
-  echo "     openresolv replaces the systemd-resolved stub; Proton DNS while the tunnel is up."
-  echo "  2. sudo sed -i '/^DNS = /d' $CONFIG_DIR/<name>.conf"
-  echo "     wg-quick leaves resolv.conf alone; your current resolver stays (reached"
-  echo "     through the tunnel if AllowedIPs is 0.0.0.0/0)."
 fi
 
 if [[ -n $DESTDIR ]]; then
